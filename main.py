@@ -21,38 +21,35 @@ rightmotor = Motor(Port.C)
 sensormotor = Motor(Port.D, positive_direction=Direction.COUNTERCLOCKWISE)
 
 wheel_rad = 2.75
-wheel_dist = 12.725
-measure_offset = 10
+# wheel_dist = 12.725
+wheel_dist = 11.8
+measure_offset = 22
+x = 50.0
+y = -11
+theta = math.pi / 2
+left_ang = leftmotor.angle()
+right_ang = rightmotor.angle()
 
 def main():
     # ev3.speaker.set_volume(80)
     # ev3.speaker.play_file('youthink.wav')
     # ev3.speaker.set_volume(70)
     # ev3.speaker.play_file('yeehaw_22050.wav')
-    gyro.reset_angle(90)
-    left_angle = leftmotor.angle()
-    right_angle = rightmotor.angle()
-    x = 50
-    y = 0
-    theta = math.pi / 2
-
     goal_x = 250
     goal_y = 250
 
-    bug2(goal_x, goal_x, left_angle, right_angle, x, y, theta)
+    bug2(x, y, goal_x, goal_y)
 
-def bug2(goal_x: float, goal_y: float, left_ang: float, right_ang: float, x: float, y: float, theta: float):
+def bug2(start_x: float, start_y: float, goal_x: float, goal_y: float):
     state = 'goal'
-
-    start_x = x
-    start_y = y
 
     while True:
         if state == 'goal':
             sensor_angle(0)
             time.sleep(0.2)
             # check if can go to goal, hit point, etc.
-            left_ang, right_ang, x, y, theta, found_goal = follow_mline_until_obstacle(goal_x, goal_y, left_ang, right_ang, x, y, theta)
+            update_odometry()
+            found_goal = follow_mline_until_obstacle(goal_x, goal_y)
 
             if found_goal:
                 return
@@ -60,67 +57,76 @@ def bug2(goal_x: float, goal_y: float, left_ang: float, right_ang: float, x: flo
         elif state == 'obstacle':
             sensor_angle(90)
             time.sleep(0.2)
-            left_ang, right_ang, x, y, theta = update_odometry(left_ang, right_ang, x, y, theta)
-            left_ang, right_ang, x, y, theta, found_goal = follow_obstacle_until_mline(goal_x, goal_y, start_x, start_y, left_ang, right_ang, x, y, theta)
+            update_odometry()
+            follow_obstacle_until_mline(goal_x, goal_y, start_x, start_y)
 
             state = 'goal'
 
-def follow_mline_until_obstacle(goal_x: float, goal_y: float, left_ang: float, right_ang: float, x: float, y: float, theta: float):
+def follow_mline_until_obstacle(goal_x: float, goal_y: float):
+    global x, y, theta, left_ang, right_ang
+    
     base_speed = 250
-    obstacle_dist = 10
-    goal_tolerance = 15
-    sleep_time = 0.1
+    kp = 100
+    obstacle_dist = 12
+    goal_tolerance = 2
+    sleep_time = 0.05
 
     dx = goal_x - x
     dy = goal_y - y
     target_heading = math.atan2(dy, dx)
     heading_error = norm_angle(target_heading - theta)
     rotate(heading_error * 180 / math.pi)
-    left_ang, right_ang, x, y, theta = update_odometry(left_ang, right_ang, x, y, theta)
+    update_odometry()
 
     while True:
-        dx = goal_x - x
-        dy = goal_y - y
-        distance = math.sqrt((x - goal_x) ** 2 + (y - goal_y) ** 2)
+        mX, mY = get_measuring_point()
+        dx = goal_x - mX
+        dy = goal_y - mY
+        distance = math.sqrt(dx ** 2 + dy ** 2)
 
         # stop in goal zone
+        print(distance)
         if distance < goal_tolerance:
+            print(x)
+            print(y)
+            print(theta)
             leftmotor.brake()
             rightmotor.brake()
-            return left_ang, right_ang, x, y, theta, True
+            return True
 
         # found obstacle
         dist = get_dist()
-        print(dist)
         if dist < obstacle_dist + 10:
             base_speed = 100
         if dist < obstacle_dist:
             leftmotor.brake()
             rightmotor.brake()
+            update_odometry()
             oriantate()
-            left_ang, right_ang, x, y, theta = update_odometry(left_ang, right_ang, x, y, theta)
-            return left_ang, right_ang, x, y, theta, False
+            return False
         if frontbump.pressed():
             leftmotor.brake()
             rightmotor.brake()
+            left_ang = leftmotor.angle()
+            right_ang = rightmotor.angle()
             move_forward(-7)
             rotate(-90)
-            left_ang, right_ang, x, y, theta = update_odometry(left_ang, right_ang, x, y, theta)
-            return left_ang, right_ang, x, y, theta, False
+            return False
         if leftbump.pressed():
             leftmotor.brake()
             rightmotor.brake()
+            left_ang = leftmotor.angle()
+            right_ang = rightmotor.angle()
+            update_odometry()
             move_forward(-7)
             rotate(-45)
-            left_ang, right_ang, x, y, theta = update_odometry(left_ang, right_ang, x, y, theta)
-            return left_ang, right_ang, x, y, theta, False
+            return False
 
         # heading to goal and heading error
         target_heading = math.atan2(dy, dx)
         heading_error = norm_angle(target_heading - theta)
 
         # proportional controller
-        kp = 250
         correction = kp * heading_error
         left_speed = max(min(base_speed - correction, 400), -400)
         right_speed = max(min(base_speed + correction, 400), -400)
@@ -129,29 +135,35 @@ def follow_mline_until_obstacle(goal_x: float, goal_y: float, left_ang: float, r
         rightmotor.run(right_speed)
 
         time.sleep(sleep_time)
-        left_ang, right_ang, x, y, theta = update_odometry(left_ang, right_ang, x, y, theta)
+        update_odometry()
 
 
-def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, start_y: float, left_ang: float, right_ang: float, x: float, y: float, theta: float):
+def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, start_y: float):
+    global x, y, theta, left_ang, right_ang
     # controller parameters
-    wall_dist = 12
+    wall_dist = 15
     base_speed = 250
     min_speed = 155
     max_speed = 400
     kP = 8
-    kD = 4
+    kD = 8
 
     # corner delay parameters
     corner_detected = False
     corner_timer = 0
-    corner_delay = 0.5
+    corner_delay = 0.6
     last_corner_time = 0
     corner_cooldown = 1.5
-    corner_threshold = 15
+    corner_threshold = 25
+    start_time = time.time()
+    warmup_dur = 2
 
-    mline_threshold = 15
+    mline_threshold = 20
+    goal_threshold = 20
 
     min_goal = 999
+    improve_count = 0
+    worsen_count = 0
     prev_error = 0
     prev_dist = get_dist()
     exited_start = False
@@ -165,10 +177,11 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
             # ev3.light.on(Color.RED)
             # ev3.speaker.set_volume(80)
             # ev3.speaker.play_file('oof.wav')
+            # cancel movement for this frame
+            left_ang = leftmotor.angle()
+            right_ang = rightmotor.angle()
             move_forward(-7)
-            left_ang, right_ang, x, y, theta = update_odometry(left_ang, right_ang, x, y, theta)
             rotate(-45 if leftbump.pressed() else -90)
-            left_ang, right_ang, x, y, theta = update_odometry(left_ang, right_ang, x, y, theta)
             # ev3.light.off()
             continue
         
@@ -177,7 +190,9 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
         prev_dist = dist
 
         # detect corner
-        if not corner_detected and delta > corner_threshold and time.time() - last_corner_time > corner_cooldown:
+        curr_time = time.time()
+        if curr_time - start_time > warmup_dur and not corner_detected and delta > corner_threshold and curr_time - last_corner_time > corner_cooldown:
+            ev3.light.on(Color.RED)
             corner_detected = True
             corner_timer = last_corner_time = time.time()
 
@@ -193,6 +208,7 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
             if time.time() - corner_timer < corner_delay:
                 correction = 0
             else:
+                ev3.light.off()
                 corner_detected = False
 
         left_speed = max(min(base_speed - correction, max_speed), min_speed)
@@ -204,7 +220,14 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
         time.sleep(sleep_time)
 
         # odometry
-        left_ang, right_ang, x, y, theta = update_odometry(left_ang, right_ang, x, y, theta)
+        update_odometry()
+
+        # calc dist to goal
+        distance_to_goal = math.sqrt((goal_x - x) ** 2 + (goal_y - y) ** 2)
+        if distance_to_goal < goal_threshold:
+            leftmotor.brake()
+            rightmotor.brake()
+            return True
 
         # calc dist to mline
         top = abs((goal_y - start_y) * x - (goal_x - start_x) * y + goal_x * start_y - goal_y * start_x)
@@ -217,11 +240,15 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
                 # now inside goal zone
                 if distance_to_mline <= min_goal:
                     min_goal = distance_to_mline
+                    improve_count += 1
                 # its now getting further from goal
                 else:
+                    worsen_count += 1
+
+                if worsen_count >= 3 and improve_count >= 2:
                     leftmotor.brake()
                     rightmotor.brake()
-                    return left_ang, right_ang, x, y, theta, False
+                    return False
         elif distance_to_mline >= mline_threshold + 5:
             exited_start = True
 
@@ -230,19 +257,16 @@ def norm_angle(a: float):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
-def print_info(x: float, y: float, theta: float):
-    gy = gyro.angle()
-    ev3.screen.clear()
-    ev3.screen.set_font(Font('Lucida', 16))
-    ev3.screen.print('X: {}\nY: {}\nTheta: {}\ngy: {},\ntravel: {}'.format(round(x, 3), round(y, 3), round(math.degrees(theta), 3), round(gy, 3), travled))
-
-
-def update_odometry(prev_left_ang: float, prev_right_ang: float, x: float, y: float, theta: float):
+def update_odometry():
+    global x, y, theta, left_ang, right_ang
     new_left_ang = leftmotor.angle()
     new_right_ang = rightmotor.angle()
 
-    dL = (new_left_ang - prev_left_ang) * math.pi / 180 * wheel_rad
-    dR = (new_right_ang - prev_right_ang) * math.pi / 180 * wheel_rad
+    dL = (new_left_ang - left_ang) * math.pi / 180 * wheel_rad
+    dR = (new_right_ang - right_ang) * math.pi / 180 * wheel_rad
+
+    left_ang = new_left_ang
+    right_ang = new_right_ang
 
     # straight line
     if abs(dR - dL) < 1e-6:
@@ -251,22 +275,20 @@ def update_odometry(prev_left_ang: float, prev_right_ang: float, x: float, y: fl
         return new_left_ang, new_right_ang, x, y, theta
 
     R = wheel_dist / 2 * (dR + dL) / (dR - dL)
-    # use gryo to calculate wdt
-    nTheta = gyro.angle() / 180 * math.pi
-    wdt = nTheta - theta
-    # wdt = (dR - dL) / wheel_dist
+    wdt = (dR - dL) / wheel_dist
 
     ICCx = x - R * math.sin(theta)
     ICCy = y + R * math.cos(theta)
 
     nX = math.cos(wdt) * (x - ICCx) - math.sin(wdt) * (y - ICCy) + ICCx
     nY = math.sin(wdt) * (x - ICCx) + math.cos(wdt) * (y - ICCy) + ICCy
-    # nTheta = theta + wdt
+    
+    x = nX
+    y = nY
+    theta += wdt
 
-    return new_left_ang, new_right_ang, nX, nY, nTheta
 
-
-def get_measuring_point(x: float, y: float, theta: float):
+def get_measuring_point():
     mX = x + measure_offset * math.cos(theta)
     mY = y + measure_offset * math.sin(theta)
 
@@ -278,34 +300,17 @@ def sensor_angle(angle: float):
     sensormotor.run_target(200, angle)
 
 
-def forward_till_bump():
-    leftmotor.run(400)
-    rightmotor.run(400)
-    while True:
-        if get_dist() <= 15:
-            leftmotor.run(200)
-            rightmotor.run(200)
-        if frontbump.pressed() or get_dist() < 7:
-            leftmotor.brake()
-            rightmotor.brake()
-            # ev3.light.on(Color.RED)
-            # ev3.speaker.set_volume(80)
-            # ev3.speaker.play_file('oof.wav')
-            # ev3.light.off()
-            break
-        time.sleep(0.01)
-
-
 def move_forward(dist: float):
     angle = (180 * dist) / (wheel_rad * 3.14159)
     leftmotor.run_angle(200, angle, wait=False)
     rightmotor.run_angle(200, angle)
+    update_odometry()
 
 
-def rotate(angle: float):
-    target_angle = gyro.angle() + angle
+def rotate(angle_deg: float):
+    target_angle = gyro.angle() + angle_deg
 
-    if angle > 0:
+    if angle_deg > 0:
         leftmotor.run(-100)
         rightmotor.run(100)
         while gyro.angle() <= target_angle:
@@ -318,6 +323,8 @@ def rotate(angle: float):
 
     leftmotor.brake()
     rightmotor.brake()
+
+    update_odometry()
 
 
 def get_dist():
