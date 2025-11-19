@@ -20,10 +20,10 @@ leftmotor = Motor(Port.B)
 rightmotor = Motor(Port.C)
 sensormotor = Motor(Port.D, positive_direction=Direction.COUNTERCLOCKWISE)
 
-wheel_rad = 2.75
+wheel_rad = 2.7
 # wheel_dist = 12.725
 wheel_dist = 11.8
-measure_offset = 22
+measure_offset = 11
 x = 50.0
 y = -11
 theta = math.pi / 2
@@ -62,20 +62,22 @@ def bug2(start_x: float, start_y: float, goal_x: float, goal_y: float):
 
             state = 'goal'
 
+
 def follow_mline_until_obstacle(goal_x: float, goal_y: float):
     global x, y, theta, left_ang, right_ang
     
     base_speed = 250
     kp = 100
-    obstacle_dist = 12
-    goal_tolerance = 2
+    obstacle_dist = 15
+    goal_tolerance = 1
     sleep_time = 0.05
 
     dx = goal_x - x
     dy = goal_y - y
     target_heading = math.atan2(dy, dx)
-    heading_error = norm_angle(target_heading - theta)
-    rotate(heading_error * 180 / math.pi)
+    heading_error = norm_angle(target_heading - theta) * 180 / math.pi
+    if abs(heading_error) > 10: 
+        rotate(heading_error)
     update_odometry()
 
     while True:
@@ -86,9 +88,11 @@ def follow_mline_until_obstacle(goal_x: float, goal_y: float):
 
         # stop in goal zone
         print(distance)
+        if distance < 20:
+            base_speed = 100
         if distance < goal_tolerance:
-            print(x)
-            print(y)
+            print(mX)
+            print(mY)
             print(theta)
             leftmotor.brake()
             rightmotor.brake()
@@ -109,6 +113,7 @@ def follow_mline_until_obstacle(goal_x: float, goal_y: float):
             rightmotor.brake()
             left_ang = leftmotor.angle()
             right_ang = rightmotor.angle()
+            update_odometry()
             move_forward(-7)
             rotate(-90)
             return False
@@ -146,20 +151,20 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
     min_speed = 155
     max_speed = 400
     kP = 8
-    kD = 8
+    kD = 4
 
     # corner delay parameters
     corner_detected = False
     corner_timer = 0
-    corner_delay = 0.6
+    corner_delay = 0.5
     last_corner_time = 0
     corner_cooldown = 1.5
-    corner_threshold = 25
+    corner_threshold = 15
     start_time = time.time()
     warmup_dur = 2
 
-    mline_threshold = 20
-    goal_threshold = 20
+    mline_threshold = 15
+    goal_threshold = 15
 
     min_goal = 999
     improve_count = 0
@@ -167,7 +172,9 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
     prev_error = 0
     prev_dist = get_dist()
     exited_start = False
+    start_theta = theta
     sleep_time = 0.05
+    start_dist = math.sqrt((goal_x - x) ** 2 + (goal_y - y) ** 2)
 
     while True:
         # bump handling
@@ -217,7 +224,16 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
         leftmotor.run(left_speed)
         rightmotor.run(right_speed)
 
-        time.sleep(sleep_time)
+        update_odometry()
+        time.sleep(sleep_time / 5)
+        update_odometry()
+        time.sleep(sleep_time / 5)
+        update_odometry()
+        time.sleep(sleep_time / 5)
+        update_odometry()
+        time.sleep(sleep_time / 5)
+        update_odometry()
+        time.sleep(sleep_time / 5)
 
         # odometry
         update_odometry()
@@ -234,7 +250,7 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
         bottom = math.sqrt((goal_y - start_y) ** 2 + (goal_x - start_x) ** 2)
         distance_to_mline = top / bottom
         
-        if distance_to_mline <= mline_threshold:
+        if distance_to_mline <= mline_threshold and distance_to_goal <= start_dist:
             # ensures it doesnt stop at the start
             if exited_start: # and abs(math.degrees(theta) % 360) < 30:
                 # now inside goal zone
@@ -250,6 +266,9 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
                     rightmotor.brake()
                     return False
         elif distance_to_mline >= mline_threshold + 5:
+            exited_start = True
+
+        if abs(theta - start_theta) > math.radians(45):
             exited_start = True
 
 
@@ -272,7 +291,7 @@ def update_odometry():
     if abs(dR - dL) < 1e-6:
         x += dR * math.cos(theta)
         y += dR * math.sin(theta)
-        return new_left_ang, new_right_ang, x, y, theta
+        return
 
     R = wheel_dist / 2 * (dR + dL) / (dR - dL)
     wdt = (dR - dL) / wheel_dist
@@ -307,7 +326,7 @@ def move_forward(dist: float):
     update_odometry()
 
 
-def rotate(angle_deg: float):
+def rotate2(angle_deg: float):
     target_angle = gyro.angle() + angle_deg
 
     if angle_deg > 0:
@@ -324,6 +343,35 @@ def rotate(angle_deg: float):
     leftmotor.brake()
     rightmotor.brake()
 
+    update_odometry()
+
+def rotate(angle_deg: float):
+    global left_ang, right_ang, theta, x, y
+
+    # convert degrees to radians
+    angle_rad = math.radians(angle_deg)
+
+    # wheel rotation needed: Δθ = (dR - dL) / wheel_dist
+    # If we spin in place: dR = -dL = arc
+    arc_length = angle_rad * (wheel_dist / 2)
+
+    # convert linear arc length to motor degrees
+    motor_degrees = arc_length / wheel_rad * (180 / math.pi)
+
+    # choose direction
+    if angle_deg > 0:
+        # left wheel backward, right wheel forward
+        leftmotor.run_angle(-150, motor_degrees, wait=False)
+        rightmotor.run_angle(150, motor_degrees)
+    else:
+        # left wheel forward, right backward
+        leftmotor.run_angle(150, -motor_degrees, wait=False)
+        rightmotor.run_angle(-150, -motor_degrees)
+
+    leftmotor.brake()
+    rightmotor.brake()
+
+    # update odometry
     update_odometry()
 
 
