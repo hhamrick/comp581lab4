@@ -175,6 +175,7 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
     start_theta = theta
     sleep_time = 0.05
     start_dist = math.sqrt((goal_x - x) ** 2 + (goal_y - y) ** 2)
+    error_time = -1
 
     while True:
         # bump handling
@@ -206,6 +207,18 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
 
         # proportional + derivative control
         error = dist - wall_dist
+
+        # start following m-line again if lost for more than 5 secs
+        if error > 25:
+            error = 10
+            if error_time == -1:
+                error_time = time.time()
+            elif time.time() - error_time > 5:
+                update_odometry()
+                return False
+        else:
+            error_time = -1
+
         derivative = (error - prev_error) / sleep_time
         prev_error = error
         correction = kP * error + kD * derivative
