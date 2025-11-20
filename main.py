@@ -31,10 +31,10 @@ left_ang = leftmotor.angle()
 right_ang = rightmotor.angle()
 
 def main():
-    # ev3.speaker.set_volume(80)
-    # ev3.speaker.play_file('youthink.wav')
-    # ev3.speaker.set_volume(70)
-    # ev3.speaker.play_file('yeehaw_22050.wav')
+    ev3.speaker.set_volume(150)
+    ev3.speaker.play_file('youthink_150.wav')
+    ev3.speaker.set_volume(70)
+    ev3.speaker.play_file('yeehaw_22050.wav')
     goal_x = 250
     goal_y = 250
 
@@ -182,15 +182,15 @@ def follow_obstacle_until_mline(goal_x: float, goal_y: float, start_x: float, st
         if leftbump.pressed() or frontbump.pressed():
             leftmotor.brake()
             rightmotor.brake()
-            # ev3.light.on(Color.RED)
-            # ev3.speaker.set_volume(80)
-            # ev3.speaker.play_file('oof.wav')
+            ev3.light.on(Color.RED)
+            ev3.speaker.set_volume(80)
+            ev3.speaker.play_file('oof.wav')
             # cancel movement for this frame
             left_ang = leftmotor.angle()
             right_ang = rightmotor.angle()
             move_forward(-7)
             rotate(-45 if leftbump.pressed() else -90)
-            # ev3.light.off()
+            ev3.light.off()
             continue
         
         dist = get_dist()
